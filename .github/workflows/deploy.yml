@@ -28,3 +28,43 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: dcc0d20b31d72697d08cceb304de76c4
+
+  # Job APARTE, sin `needs:`, para que corra en paralelo y no pueda romper el
+  # deploy del frontend. Si falla (por ejemplo si CLOUDFLARE_API_TOKEN no tiene
+  # permiso de Workers Scripts), el run queda en rojo y GitHub manda el mail,
+  # que es lo que queremos: este keep-alive ya fallo una vez en silencio.
+  keep-alive-worker:
+    runs-on: ubuntu-latest
+    name: Deploy keep-alive Worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: dcc0d20b31d72697d08cceb304de76c4
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Primero el deploy: `wrangler secret put` falla si el Worker no existe.
+      - name: Deploy Worker
+        working-directory: keep-alive
+        run: npx wrangler deploy
+
+      - name: Set SUPABASE_SERVICE_ROLE_KEY secret
+        working-directory: keep-alive
+        run: |
+          if [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "::error::Falta el secret SUPABASE_SERVICE_ROLE_KEY en el repo."
+            exit 1
+          fi
+          printf '%s' "$SUPABASE_SERVICE_ROLE_KEY" | npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
