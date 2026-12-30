@@ -29,42 +29,19 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: dcc0d20b31d72697d08cceb304de76c4
 
-  # Job APARTE, sin `needs:`, para que corra en paralelo y no pueda romper el
-  # deploy del frontend. Si falla (por ejemplo si CLOUDFLARE_API_TOKEN no tiene
-  # permiso de Workers Scripts), el run queda en rojo y GitHub manda el mail,
-  # que es lo que queremos: este keep-alive ya fallo una vez en silencio.
-  keep-alive-worker:
-    runs-on: ubuntu-latest
-    name: Deploy keep-alive Worker
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: dcc0d20b31d72697d08cceb304de76c4
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      # Primero el deploy: `wrangler secret put` falla si el Worker no existe.
-      - name: Deploy Worker
-        working-directory: keep-alive
-        run: npx wrangler deploy
-
-      - name: Set SUPABASE_SERVICE_ROLE_KEY secret
-        working-directory: keep-alive
-        run: |
-          if [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
-            echo "::error::Falta el secret SUPABASE_SERVICE_ROLE_KEY en el repo."
-            exit 1
-          fi
-          printf '%s' "$SUPABASE_SERVICE_ROLE_KEY" | npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
-        env:
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+#  El job `keep-alive-worker` se quito a proposito el 30-12-2026.
+#
+#  Desplegaba el Worker de keep-alive/ a Cloudflare, pero CLOUDFLARE_API_TOKEN
+#  tiene permiso de Pages y NO de Workers Scripts, asi que fallaba siempre con
+#  "No access to the specified resource" y dejaba el CI en rojo en cada push.
+#
+#  Por que importa que no quede asi: el keep-alive de GitHub Actions
+#  (.github/workflows/keep-alive.yml) es hoy la unica proteccion contra el
+#  auto-pause de Supabase, y la forma de enterarse de que fallo es el mail de
+#  "Run failed" de GitHub. Un CI cronicamente en rojo entrena a ignorar justo
+#  ese mail. El fallo silencioso ya pauso este proyecto dos veces.
+#
+#  El Worker sigue versionado en keep-alive/, listo para usar. Para activarlo:
+#    1. Cloudflare > My Profile > API Tokens: agregar "Workers Scripts: Edit"
+#       al token, o crear uno nuevo y actualizar el secret CLOUDFLARE_API_TOKEN.
+#    2. Restaurar este job (esta en el historial, commit f27886b).
